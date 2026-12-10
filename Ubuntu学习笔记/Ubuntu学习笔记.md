@@ -1609,3 +1609,54 @@ growisofs -Z /dev/sr0 -J -R /首次内容/
 # 之后每次追加
 growisofs -M /dev/sr0 -J -R /新内容/
 ```
+
+#### 编码问题：刻录中文，怎么规避光盘在追加写入时将原先的中文文件名变成 `__`
+
+```bash
+growisofs -M /dev/sr0 -J -joliet-long -R -input-charset utf-8 -output-charset utf-8 [你要追加写入的文件路径]
+```
+
+**说明：**
+
+该命令用于向一张**已经初始化、尚未关闭、可多区段追加**的光盘追加写入文件，
+并通过显式指定 UTF-8 字符集，避免 `growisofs/genisoimage` 在重建目录树时
+把中文等非 ASCII 文件名误判为不可映射字符，从而替换成 `__`。
+
+参数含义如下：
+
+| 参数 | 作用 |
+|---|---|
+| `growisofs` | DVD/BD 刻录前端，负责调用底层 `genisoimage` 生成文件系统并写入光驱。 |
+| `-M /dev/sr0` | 以多区段方式向已有光盘**追加合并**数据；`/dev/sr0` 是光驱设备，需按实际情况修改。空白盘初始化应使用 `-Z`，不是 `-M`。 |
+| `-J` | 生成 Joliet 扩展，使 Windows 能正确显示中文和长文件名。 |
+| `-joliet-long` | 放宽 Joliet 文件名长度限制，避免出现 `Joliet tree sort failed`。Joliet 长名仍有约 103 字符上限，超长仍可能回退。 |
+| `-R` | 生成 Rock Ridge 扩展，使 Linux/Unix 保留长文件名、权限等信息。 |
+| `-input-charset utf-8` | 告诉工具：源文件名按 UTF-8 解析，确保中文文件名被正确读入。 |
+| `-output-charset utf-8` | 指定输出文件名字符集为 UTF-8，避免生成 ISO/Joliet 目录项时把中文替换为 `_`。 |
+| `[你要追加写入的文件路径]` | 要追加的文件或目录。路径含中文、空格或引号时建议用双引号包裹，例如 `"./平原县“小角色大权限”整治工作.zip"`。 |
+
+**原理：**
+
+多区段追加写入时，`genisoimage` 需要重新生成新会话的目录树，
+并把旧区段中的文件链接进来。如果字符集没有显式指定，
+工具可能按默认字符集或系统 locale 处理文件名；
+当中文无法映射时，就会用下划线 `_` 替代，导致文件名变成 `__`。
+
+同时使用 `-J -R` 可兼顾 Windows 与 Linux 的显示需求，
+`-joliet-long` 则避免中文长文件名触发表排序失败。
+显式指定 `-input-charset utf-8 -output-charset utf-8`，
+可以让源文件名读取和输出目录项使用统一的 UTF-8 编码，
+降低追加写入时中文名被破坏的概率。
+
+**注意事项：**
+
+1. 该命令只能防止**本次追加及后续目录树重建时再次误编码**。如果旧区段中的中文名已经被写成 `__`，追加写入无法恢复原名；需要重新初始化整盘或换盘重刻。
+2. 追加前确认光盘未挂载，例如可先执行 `udisksctl unmount -b /dev/sr0`；并确认盘片可追加、上次未关闭。可用 `dvd+rw-mediainfo /dev/sr0` 查看状态。
+3. 建议系统 locale 为 UTF-8，可用 `locale` 检查；必要时临时设置 `export LANG=zh_CN.UTF-8` 或 `export LANG=en_US.UTF-8`。
+4. 文件名不宜过长、目录层级不宜过深；超长名称仍可能回退到 ISO9660 规则而出现 `_`。
+5. 若追加失败或盘片状态异常，先备份数据；可用 `genisoimage -J -joliet-long -R -input-charset utf-8 -output-charset utf-8 -o test.iso [路径]` 先生成镜像，再用 `isoinfo -J -l -i test.iso` 检查中文名，确认无误后再刻录。
+
+**结论：** 该命令通过 `-J -joliet-long -R` 保证跨平台中文长文件名显示，
+并通过显式 UTF-8 输入/输出字符集，
+规避本次追加写入重建目录树时把中文文件名替换成 `__`；
+但对已经写坏的旧区段无效。
