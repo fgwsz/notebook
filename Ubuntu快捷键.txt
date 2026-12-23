@@ -46,6 +46,7 @@ cd [dir path]
         .. 上一级目录
         .  当前目录
         ~  用户根目录
+        -  上一次访问过的目录
 
 cp [-r] [from path] [to path]
     拷贝[from path]文件/文件夹到[to path]
